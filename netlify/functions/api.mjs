@@ -1,6 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { fetchDailyMissa } from "./_shared/daily-missa.mjs";
+import { fetchUsccbReadings } from "./_shared/usccb-readings.mjs";
 
 const SEED_FIXED = [
   { name: "자비송", number: "380" },
@@ -103,6 +104,35 @@ export default async (req) => {
       }
       const data = await fetchDailyMissa(date);
       return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+        },
+      });
+    }
+
+    if (method === "GET" && parts[0] === "english-readings") {
+      const date = url.searchParams.get("date") || "";
+      const region = url.searchParams.get("region") || "us";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return json({ error: "date=YYYY-MM-DD required" }, 400);
+      }
+      if (!["us", "ca"].includes(region)) {
+        return json({ error: "region must be 'us' or 'ca'" }, 400);
+      }
+      const data = await fetchUsccbReadings(date);
+      const result = {
+        ...data,
+        region,
+        regionNote: region === "ca"
+          ? "Canada uses NRSV-CE. Some feasts may differ from the USA (e.g., Epiphany/Ascension transferred to Sunday). See CCCB calendar for exact dates."
+          : null,
+        cccbCalendarUrl: region === "ca"
+          ? "https://www.cccb.ca/liturgy-sacraments/resources-in-english/liturgical-calendar/"
+          : null,
+      };
+      return new Response(JSON.stringify(result), {
         status: 200,
         headers: {
           "content-type": "application/json; charset=utf-8",
