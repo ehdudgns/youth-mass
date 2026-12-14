@@ -1,5 +1,5 @@
 /**
- * 주일 독서·복음 — missa.cbck.or.kr 매일미사 본문
+ * 주일 독서·복음 — 한국어(매일미사) + 영어(USCCB/CCCB)
  */
 
 import {
@@ -7,8 +7,11 @@ import {
   seoulToday,
   comingSunday,
   sundayChipText,
+  longDate,
   mountSiteChrome,
 } from "./hymns.js";
+
+type Region = "ko" | "us" | "ca";
 
 interface DailyMissaSection {
   text?: string;
@@ -28,12 +31,43 @@ interface DailyMissa {
   sections: Record<string, DailyMissaSection>;
 }
 
-const READING_TABS = [
+interface EnglishReading {
+  heading: string;
+  citation: string;
+  link: string;
+}
+
+interface EnglishReadings {
+  date: string | null;
+  title: string;
+  lectionary?: string | null;
+  sourceUrl?: string | null;
+  region: "us" | "ca";
+  regionNote?: string | null;
+  cccbCalendarUrl?: string | null;
+  readings: Record<string, EnglishReading>;
+}
+
+const REGION_LABELS: Record<Region, string> = {
+  ko: "한국어",
+  us: "English (USA)",
+  ca: "English (Canada)",
+};
+
+const KO_READING_TABS = [
   { id: "reading1", key: "제1독서", label: "제1독서" },
   { id: "psalm", key: "화답송", label: "화답송" },
   { id: "reading2", key: "제2독서", label: "제2독서" },
   { id: "alleluia", key: "복음 환호송", label: "환호송" },
   { id: "gospel", key: "복음", label: "복음" },
+] as const;
+
+const EN_READING_TABS = [
+  { id: "reading1", key: "reading1", label: "Reading 1" },
+  { id: "psalm", key: "psalm", label: "Psalm" },
+  { id: "reading2", key: "reading2", label: "Reading 2" },
+  { id: "alleluia", key: "alleluia", label: "Alleluia" },
+  { id: "gospel", key: "gospel", label: "Gospel" },
 ] as const;
 
 function liturgyTitle(daily: DailyMissa | null): string {
@@ -52,7 +86,18 @@ function sectionBody(sec: DailyMissaSection | undefined): { meta: string; text: 
   return { meta, text: (sec.text || "").trim() };
 }
 
-function renderReadings(opts: {
+function renderRegionSelector(currentRegion: Region): string {
+  return `<div class="region-selector" role="tablist" aria-label="지역 선택">
+    ${(["ko", "us", "ca"] as Region[])
+      .map(
+        (r) =>
+          `<button type="button" role="tab" data-region="${r}" aria-selected="${r === currentRegion}">${esc(REGION_LABELS[r])}</button>`
+      )
+      .join("")}
+  </div>`;
+}
+
+function renderKoreanReadings(opts: {
   today: string;
   sunday: string;
   daily: DailyMissa | null;
@@ -62,21 +107,19 @@ function renderReadings(opts: {
   const { today, sunday, daily, error } = opts;
   const dateLine = sundayChipText(today, sunday);
   const title = liturgyTitle(daily);
-  const litChip = daily && title
-    ? `<div class="liturgy-chip">${esc(daily.color ? `[${daily.color}] ${title}` : title)}</div>`
-    : error
-      ? `<div class="liturgy-chip muted">매일미사를 불러오지 못했어요</div>`
-      : "";
+  const litChip =
+    daily && title
+      ? `<div class="liturgy-chip">${esc(daily.color ? `[${daily.color}] ${title}` : title)}</div>`
+      : error
+        ? `<div class="liturgy-chip muted">매일미사를 불러오지 못했어요</div>`
+        : "";
 
-  const available = READING_TABS.filter((t) => {
+  const available = KO_READING_TABS.filter((t) => {
     const sec = daily?.sections?.[t.key];
     return !!(sec?.text || sec?.source || sec?.citation);
   });
-  const tabs = available.length ? available : [...READING_TABS];
-  const active =
-    tabs.find((t) => t.id === opts.activeId)?.id ||
-    tabs[0]?.id ||
-    "reading1";
+  const tabs = available.length ? available : [...KO_READING_TABS];
+  const active = tabs.find((t) => t.id === opts.activeId)?.id || tabs[0]?.id || "reading1";
 
   const tabButtons = tabs
     .map((t) => {
@@ -116,6 +159,75 @@ function renderReadings(opts: {
   <p class="source">본문은 ${sourceDaily} 매일미사에서 불러왔습니다.</p>`;
 }
 
+function renderEnglishReadings(opts: {
+  date: string;
+  region: "us" | "ca";
+  data: EnglishReadings | null;
+  error?: boolean;
+  activeId?: string;
+}): string {
+  const { date, region, data, error } = opts;
+  const title = data?.title || "";
+  const regionLabel = region === "ca" ? "Canada (NRSV-CE)" : "USA (NABRE)";
+
+  const usccbDatePath = `${date.slice(5, 7)}${date.slice(8, 10)}${date.slice(2, 4)}.cfm`;
+  const fallbackUrl = `https://bible.usccb.org/bible/readings/${usccbDatePath}`;
+
+  const litChip = title
+    ? `<div class="liturgy-chip">${esc(title)}</div>`
+    : error
+      ? `<div class="liturgy-chip muted">Could not load readings — <a href="${esc(fallbackUrl)}" target="_blank" rel="noopener">view on USCCB</a></div>`
+      : "";
+
+  const available = EN_READING_TABS.filter((t) => data?.readings?.[t.key]);
+  const tabs = available.length ? available : [...EN_READING_TABS];
+  const active = tabs.find((t) => t.id === opts.activeId)?.id || tabs[0]?.id || "reading1";
+
+  const tabButtons = tabs
+    .map((t) => {
+      const selected = t.id === active ? ' aria-selected="true"' : ' aria-selected="false"';
+      return `<button type="button" role="tab" id="tab-${esc(t.id)}" data-tab="${esc(t.id)}"${selected}>${esc(t.label)}</button>`;
+    })
+    .join("");
+
+  const panels = tabs
+    .map((t) => {
+      const reading = data?.readings?.[t.key];
+      const hidden = t.id === active ? "" : " hidden";
+      const body = reading
+        ? `<p class="reading-meta">${esc(reading.citation)}</p>
+           <p class="reading-link"><a href="${esc(reading.link)}" target="_blank" rel="noopener">Read full text on USCCB →</a></p>
+           <p class="copyright-note">Scripture texts are protected by copyright. Only citations and links are shown.</p>`
+        : `<p class="empty">${error ? "Could not load reading." : "No reading for this section today."}</p>`;
+      return `<div class="tab-panel" id="panel-${esc(t.id)}" role="tabpanel" data-panel="${esc(t.id)}"${hidden}>
+        <h2 class="sec-title">${esc(reading?.heading || t.label)}</h2>
+        <div class="sec-body">${body}</div>
+      </div>`;
+    })
+    .join("");
+
+  const sourceUrl = data?.sourceUrl || "https://bible.usccb.org/";
+  const sourceLink = `<a href="${esc(sourceUrl)}" target="_blank" rel="noopener">bible.usccb.org</a>`;
+
+  const regionNote =
+    region === "ca"
+      ? `<p class="region-note">⚠️ Canada may differ on transferred feasts (Epiphany, Ascension → Sunday). 
+         <a href="${esc(data?.cccbCalendarUrl || "https://www.cccb.ca/liturgy-sacraments/resources-in-english/liturgical-calendar/")}" target="_blank" rel="noopener">Check CCCB Calendar</a></p>`
+      : "";
+
+  return `<header>
+    <div class="cross">✝</div>
+    <h1>Daily Readings</h1>
+    <p>${esc(regionLabel)} · Citations only (copyright)</p>
+    <div class="date-chip">${esc(longDate(date, { withYear: true }))}</div>
+    ${litChip}
+  </header>
+  ${regionNote}
+  <div class="mass-tabs" role="tablist" aria-label="Readings">${tabButtons}</div>
+  <div class="order">${panels}</div>
+  <p class="source">Citations from ${sourceLink}. Full texts on the official site.</p>`;
+}
+
 async function loadDailyMissa(date: string): Promise<{ daily?: DailyMissa; error?: boolean }> {
   try {
     const r = await fetch(`/api/daily-missa?date=${encodeURIComponent(date)}`);
@@ -128,8 +240,25 @@ async function loadDailyMissa(date: string): Promise<{ daily?: DailyMissa; error
   }
 }
 
+async function loadEnglishReadings(
+  date: string,
+  region: "us" | "ca"
+): Promise<{ data?: EnglishReadings; error?: boolean }> {
+  try {
+    const r = await fetch(
+      `/api/english-readings?date=${encodeURIComponent(date)}&region=${region}`
+    );
+    if (!r.ok) throw new Error(String(r.status));
+    const data = (await r.json()) as EnglishReadings;
+    if (!data?.title && !data?.readings) throw new Error("empty");
+    return { data };
+  } catch {
+    return { error: true };
+  }
+}
+
 function initTabs(root: ParentNode, initialId: string): void {
-  const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"][data-tab]')];
   const panels = root.querySelectorAll<HTMLElement>(".tab-panel");
 
   function select(tabId: string): void {
@@ -142,7 +271,9 @@ function initTabs(root: ParentNode, initialId: string): void {
       p.hidden = p.dataset.panel !== tabId;
     });
     try {
-      history.replaceState(null, "", `#${tabId}`);
+      const url = new URL(location.href);
+      url.hash = tabId;
+      history.replaceState(null, "", url.toString());
     } catch {
       /* ignore */
     }
@@ -157,6 +288,24 @@ function initTabs(root: ParentNode, initialId: string): void {
   });
 
   if (initialId) select(initialId);
+}
+
+function getSavedRegion(): Region {
+  try {
+    const r = localStorage.getItem("ym_region") as Region | null;
+    if (r && ["ko", "us", "ca"].includes(r)) return r;
+  } catch {
+    /* ignore */
+  }
+  return "ko";
+}
+
+function saveRegion(r: Region): void {
+  try {
+    localStorage.setItem("ym_region", r);
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function mount(root: HTMLElement): Promise<void> {
@@ -175,12 +324,44 @@ export async function mount(root: HTMLElement): Promise<void> {
   const main = document.getElementById("readings-root");
   if (!main) return;
 
-  const { daily = null, error } = await loadDailyMissa(sunday);
-  const hash = location.hash.replace(/^#/, "");
-  const activeId = READING_TABS.some((t) => t.id === hash) ? hash : undefined;
+  let currentRegion = getSavedRegion();
 
-  main.innerHTML = renderReadings({ today, sunday, daily, error: !!error, activeId });
-  initTabs(main, activeId || READING_TABS[0].id);
+  async function render(region: Region): Promise<void> {
+    currentRegion = region;
+    saveRegion(region);
+    main!.innerHTML = `<div class="loading">${region === "ko" ? "독서 불러오는 중…" : "Loading readings…"}</div>`;
+
+    const hash = location.hash.replace(/^#/, "");
+    const validTab = ["reading1", "psalm", "reading2", "alleluia", "gospel"].includes(hash);
+    const activeId = validTab ? hash : undefined;
+
+    let content: string;
+    if (region === "ko") {
+      const { daily = null, error } = await loadDailyMissa(sunday);
+      content =
+        renderRegionSelector(region) +
+        renderKoreanReadings({ today, sunday, daily, error: !!error, activeId });
+    } else {
+      const { data = null, error } = await loadEnglishReadings(sunday, region);
+      content =
+        renderRegionSelector(region) +
+        renderEnglishReadings({ date: sunday, region, data, error: !!error, activeId });
+    }
+
+    main!.innerHTML = content;
+    initTabs(main!, activeId || "reading1");
+
+    main!.querySelectorAll<HTMLButtonElement>("[data-region]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const r = btn.dataset.region as Region;
+        if (r && r !== currentRegion) {
+          void render(r);
+        }
+      });
+    });
+  }
+
+  await render(currentRegion);
 }
 
 function boot(): void {
