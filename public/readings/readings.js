@@ -1,9 +1,11 @@
 /**
- * 주일 독서·복음 — 한국어(매일미사) + 영어(USCCB/CCCB)
+ * 주일 독서·복음 — 한국어(매일미사) + 영어(USCCB/CCCB) + WYD(한국 전례력 영어)
  */
 import { esc, seoulToday, comingSunday, sundayChipText, longDate, mountSiteChrome, } from "./hymns.js";
+import { parseAndConvertCitation } from "./korean-citation-parser.js";
 const REGION_LABELS = {
     ko: "한국어",
+    wyd: "English (WYD · 한국 전례력)",
     us: "English (USA)",
     ca: "English (Canada)",
 };
@@ -40,7 +42,7 @@ function sectionBody(sec) {
 }
 function renderRegionSelector(currentRegion) {
     return `<div class="region-selector" role="tablist" aria-label="지역 선택">
-    ${["ko", "us", "ca"]
+    ${["ko", "wyd", "us", "ca"]
         .map((r) => `<button type="button" role="tab" data-region="${r}" aria-selected="${r === currentRegion}">${esc(REGION_LABELS[r])}</button>`)
         .join("")}
   </div>`;
@@ -147,6 +149,94 @@ function renderEnglishReadings(opts) {
   <div class="order">${panels}</div>
   <p class="source">Citations from ${sourceLink}. Full texts on the official site.</p>`;
 }
+/** WYD mode: Korean calendar with English citations */
+const WYD_READING_TABS = [
+    { id: "reading1", key: "제1독서", label: "Reading 1", enKey: "reading1" },
+    { id: "psalm", key: "화답송", label: "Psalm", enKey: "psalm" },
+    { id: "reading2", key: "제2독서", label: "Reading 2", enKey: "reading2" },
+    { id: "alleluia", key: "복음 환호송", label: "Alleluia", enKey: "alleluia" },
+    { id: "gospel", key: "복음", label: "Gospel", enKey: "gospel" },
+];
+function convertKoreanSectionToEnglish(sec) {
+    if (!sec)
+        return null;
+    const citation = sec.citation || sec.ref || sec.source || "";
+    if (!citation)
+        return null;
+    const parseResult = parseAndConvertCitation(citation);
+    return {
+        koreanCitation: citation,
+        englishCitation: parseResult.success ? parseResult.parsed.fullEnglish : null,
+        usccbLink: parseResult.success ? parseResult.parsed.usccbLink : null,
+        parseResult,
+    };
+}
+function renderWydReadings(opts) {
+    const { today, sunday, daily, error } = opts;
+    const dateLabel = longDate(sunday, { withYear: true });
+    const weekOrTitle = daily?.weekLabel || liturgyTitle(daily);
+    const litChip = daily && weekOrTitle
+        ? `<div class="liturgy-chip">${esc(daily.color ? `[${daily.color}] ${weekOrTitle}` : weekOrTitle)}</div>`
+        : error
+            ? `<div class="liturgy-chip muted">Could not load Korean lectionary</div>`
+            : "";
+    const wydNote = `<p class="wyd-calendar-note">📅 This follows the <strong>Korean liturgical calendar</strong> (한국 전례력) as used at <strong>WYD Seoul 2027</strong>.</p>`;
+    const available = WYD_READING_TABS.filter((t) => {
+        const sec = daily?.sections?.[t.key];
+        return !!(sec?.text || sec?.source || sec?.citation);
+    });
+    const tabs = available.length ? available : [...WYD_READING_TABS];
+    const active = tabs.find((t) => t.id === opts.activeId)?.id || tabs[0]?.id || "reading1";
+    const tabButtons = tabs
+        .map((t) => {
+        const selected = t.id === active ? ' aria-selected="true"' : ' aria-selected="false"';
+        return `<button type="button" role="tab" id="tab-${esc(t.id)}" data-tab="${esc(t.id)}"${selected}>${esc(t.label)}</button>`;
+    })
+        .join("");
+    const panels = tabs
+        .map((t) => {
+        const sec = daily?.sections?.[t.key];
+        const info = convertKoreanSectionToEnglish(sec);
+        const hidden = t.id === active ? "" : " hidden";
+        let body;
+        if (info) {
+            if (info.englishCitation && info.usccbLink) {
+                body = `<p class="reading-meta">${esc(info.englishCitation)}</p>
+            <p class="reading-korean-cite">(${esc(info.koreanCitation)})</p>
+            <p class="reading-link"><a href="${esc(info.usccbLink)}" target="_blank" rel="noopener">Read on USCCB →</a></p>
+            <p class="copyright-note">Scripture texts are protected by copyright. Only citations and links are shown.</p>`;
+            }
+            else {
+                const missaUrl = daily?.sourceUrl || "https://missa.cbck.or.kr/";
+                body = `<p class="reading-meta">${esc(info.koreanCitation)}</p>
+            <p class="parse-warning">⚠️ Could not convert citation to English</p>
+            <p class="reading-link"><a href="${esc(missaUrl)}" target="_blank" rel="noopener">View on 매일미사 →</a></p>`;
+            }
+        }
+        else {
+            body = `<p class="empty">${error ? "Could not load reading." : "No reading for this section today."}</p>`;
+        }
+        return `<div class="tab-panel" id="panel-${esc(t.id)}" role="tabpanel" data-panel="${esc(t.id)}"${hidden}>
+        <h2 class="sec-title">${esc(t.label)}</h2>
+        <div class="sec-body">${body}</div>
+      </div>`;
+    })
+        .join("");
+    const sourceDaily = daily?.sourceUrl
+        ? `<a href="${esc(daily.sourceUrl)}" target="_blank" rel="noopener">missa.cbck.or.kr</a>`
+        : `<a href="https://missa.cbck.or.kr/" target="_blank" rel="noopener">missa.cbck.or.kr</a>`;
+    return `<header>
+    <div class="cross">✝</div>
+    <h1>Daily Readings</h1>
+    <p>WYD Seoul 2027 · Korean Calendar · Citations only</p>
+    <div class="date-chip">${esc(dateLabel)}</div>
+    ${litChip}
+  </header>
+  ${wydNote}
+  <div class="mass-tabs" role="tablist" aria-label="Readings">${tabButtons}</div>
+  <div class="order">${panels}</div>
+  <p class="source">Liturgical calendar and citations from ${sourceDaily} 매일미사 (Korean Catholic Bishops' Conference). Full texts on <a href="https://bible.usccb.org/" target="_blank" rel="noopener">USCCB</a>.</p>`;
+}
 async function loadDailyMissa(date) {
     try {
         const r = await fetch(`/api/daily-missa?date=${encodeURIComponent(date)}`);
@@ -211,7 +301,7 @@ function initTabs(root, initialId) {
 function getSavedRegion() {
     try {
         const r = localStorage.getItem("ym_region");
-        if (r && ["ko", "us", "ca"].includes(r))
+        if (r && ["ko", "wyd", "us", "ca"].includes(r))
             return r;
     }
     catch {
@@ -246,7 +336,8 @@ export async function mount(root) {
     async function render(region) {
         currentRegion = region;
         saveRegion(region);
-        main.innerHTML = `<div class="loading">${region === "ko" ? "독서 불러오는 중…" : "Loading readings…"}</div>`;
+        const isEnglish = region !== "ko";
+        main.innerHTML = `<div class="loading">${isEnglish ? "Loading readings…" : "독서 불러오는 중…"}</div>`;
         const hash = location.hash.replace(/^#/, "");
         const validTab = ["reading1", "psalm", "reading2", "alleluia", "gospel"].includes(hash);
         const activeId = validTab ? hash : undefined;
@@ -256,6 +347,12 @@ export async function mount(root) {
             content =
                 renderRegionSelector(region) +
                     renderKoreanReadings({ today, sunday, daily, error: !!error, activeId });
+        }
+        else if (region === "wyd") {
+            const { daily = null, error } = await loadDailyMissa(sunday);
+            content =
+                renderRegionSelector(region) +
+                    renderWydReadings({ today, sunday, daily, error: !!error, activeId });
         }
         else {
             const { data = null, error } = await loadEnglishReadings(sunday, region);

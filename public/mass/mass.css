@@ -183,6 +183,60 @@
   .source a{color:var(--gold);text-decoration:underline}
   footer{text-align:center;color:var(--muted);font-size:13px;margin-top:24px}
 
+  /* Region selector */
+  .region-selector{
+    display:flex;flex-wrap:wrap;gap:6px;justify-content:center;
+    margin:12px 0 8px;padding:8px 0
+  }
+  .region-selector button{
+    font:inherit;font-size:12px;font-weight:700;padding:8px 12px;border-radius:999px;
+    border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;
+    white-space:nowrap
+  }
+  .region-selector button[aria-selected="true"]{
+    background:var(--navy);border-color:var(--navy);color:#fff
+  }
+
+  /* English mode styles */
+  .en-step{padding:14px 4px 12px;border-bottom:1px dashed var(--line)}
+  .en-step:last-child{border-bottom:0}
+  .en-korean-title{
+    font-size:13px;color:var(--gold);font-weight:700;margin-top:6px
+  }
+  .en-korean-note{
+    font-size:14px;color:var(--navy);line-height:1.6;margin:8px 0 4px
+  }
+  .en-seasonal-note{
+    font-size:13px;color:#b08d4a;background:var(--gold-soft);
+    border:1px solid var(--gold);border-radius:10px;padding:8px 12px;
+    margin:8px 0
+  }
+  .en-reading-info{
+    margin:10px 0;padding:12px 14px;background:var(--bg);border:1px solid var(--line);
+    border-radius:14px
+  }
+  .en-reading-citation{
+    font-size:16px;font-weight:700;color:var(--navy);margin-bottom:4px
+  }
+  .en-reading-korean{
+    font-size:13px;color:var(--muted);margin-bottom:8px
+  }
+  .en-reading-link{
+    display:inline-block;font-size:14px;font-weight:700;color:var(--gold);
+    text-decoration:underline
+  }
+  .en-reading-fallback{margin:8px 0;font-size:13px;color:var(--muted)}
+  .en-parse-error{font-size:12px;color:#b08d4a;margin:4px 0}
+  .sec-title-ko{font-size:13px;font-weight:600;color:var(--muted);margin-left:8px}
+
+  /* WYD calendar note */
+  .wyd-calendar-note{
+    text-align:center;font-size:14px;color:var(--navy);
+    background:var(--gold-soft);border:1px solid var(--gold);
+    border-radius:12px;padding:12px 16px;margin:12px 0;line-height:1.5
+  }
+  .wyd-calendar-note strong{color:var(--gold)}
+
   .view-toggle{
     display:flex;gap:6px;margin:10px 0 0;justify-content:center
   }
