@@ -4,7 +4,7 @@
  * 공식 기도문은 missale.cbck.or.kr 미사 통상문을 출처로 삼는다.
  */
 import { esc, seoulToday, comingSunday, longDate, currentMass, sundayChipText, massSongChipText, mountSiteChrome, secondCollectionAnnounce, SECOND_COLLECTION_PURPOSES, normalizeSecondCollection, isPresetSecondCollection, SECOND_COLLECTION_MAX_LEN, } from "./hymns.js";
-import { parseAndConvertCitation } from "./korean-citation-parser.js";
+import { parseAndConvertCitation, buildCitationFromSourceAndRef } from "./korean-citation-parser.js";
 export { seoulToday, comingSunday, longDate, currentMass };
 export const REGION_LABELS = {
     ko: "한국어",
@@ -1268,7 +1268,15 @@ export function renderEnglishOrder(opts) {
 function convertKoreanReadingToEnglish(section, key) {
     if (!section)
         return null;
-    const citation = section.citation || section.ref || section.source || "";
+    // Build citation: use citation field if present, otherwise combine source + ref
+    let citation = section.citation || "";
+    if (!citation && section.source && section.ref) {
+        // Build from source (book name) + ref (chapter:verses)
+        citation = buildCitationFromSourceAndRef(section.source, section.ref) || "";
+    }
+    if (!citation) {
+        citation = section.ref || section.source || "";
+    }
     if (!citation)
         return null;
     const parseResult = parseAndConvertCitation(citation);

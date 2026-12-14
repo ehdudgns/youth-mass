@@ -19,7 +19,7 @@ import {
   isPresetSecondCollection,
   SECOND_COLLECTION_MAX_LEN,
 } from "./hymns.js";
-import { parseAndConvertCitation, type CitationParseResult } from "./korean-citation-parser.js";
+import { parseAndConvertCitation, buildCitationFromSourceAndRef, type CitationParseResult } from "./korean-citation-parser.js";
 
 export { seoulToday, comingSunday, longDate, currentMass };
 
@@ -1534,7 +1534,15 @@ function convertKoreanReadingToEnglish(
 ): WydReadingInfo | null {
   if (!section) return null;
   
-  const citation = section.citation || section.ref || section.source || "";
+  // Build citation: use citation field if present, otherwise combine source + ref
+  let citation = section.citation || "";
+  if (!citation && section.source && section.ref) {
+    // Build from source (book name) + ref (chapter:verses)
+    citation = buildCitationFromSourceAndRef(section.source, section.ref) || "";
+  }
+  if (!citation) {
+    citation = section.ref || section.source || "";
+  }
   if (!citation) return null;
   
   const parseResult = parseAndConvertCitation(citation);

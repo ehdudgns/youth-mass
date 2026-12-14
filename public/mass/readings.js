@@ -2,7 +2,7 @@
  * 주일 독서·복음 — 한국어(매일미사) + 영어(USCCB/CCCB) + WYD(한국 전례력 영어)
  */
 import { esc, seoulToday, comingSunday, sundayChipText, longDate, mountSiteChrome, } from "./hymns.js";
-import { parseAndConvertCitation } from "./korean-citation-parser.js";
+import { parseAndConvertCitation, buildCitationFromSourceAndRef } from "./korean-citation-parser.js";
 const REGION_LABELS = {
     ko: "한국어",
     wyd: "English (WYD · 한국 전례력)",
@@ -160,7 +160,15 @@ const WYD_READING_TABS = [
 function convertKoreanSectionToEnglish(sec) {
     if (!sec)
         return null;
-    const citation = sec.citation || sec.ref || sec.source || "";
+    // Build citation: use citation field if present, otherwise combine source + ref
+    let citation = sec.citation || "";
+    if (!citation && sec.source && sec.ref) {
+        // Build from source (book name) + ref (chapter:verses)
+        citation = buildCitationFromSourceAndRef(sec.source, sec.ref) || "";
+    }
+    if (!citation) {
+        citation = sec.ref || sec.source || "";
+    }
     if (!citation)
         return null;
     const parseResult = parseAndConvertCitation(citation);
