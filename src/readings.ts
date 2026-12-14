@@ -10,7 +10,7 @@ import {
   longDate,
   mountSiteChrome,
 } from "./hymns.js";
-import { parseAndConvertCitation, type CitationParseResult } from "./korean-citation-parser.js";
+import { parseAndConvertCitation, buildCitationFromSourceAndRef, type CitationParseResult } from "./korean-citation-parser.js";
 
 type Region = "ko" | "wyd" | "us" | "ca";
 
@@ -248,7 +248,16 @@ interface WydCitationInfo {
 
 function convertKoreanSectionToEnglish(sec: DailyMissaSection | undefined): WydCitationInfo | null {
   if (!sec) return null;
-  const citation = sec.citation || sec.ref || sec.source || "";
+  
+  // Build citation: use citation field if present, otherwise combine source + ref
+  let citation = sec.citation || "";
+  if (!citation && sec.source && sec.ref) {
+    // Build from source (book name) + ref (chapter:verses)
+    citation = buildCitationFromSourceAndRef(sec.source, sec.ref) || "";
+  }
+  if (!citation) {
+    citation = sec.ref || sec.source || "";
+  }
   if (!citation) return null;
   
   const parseResult = parseAndConvertCitation(citation);

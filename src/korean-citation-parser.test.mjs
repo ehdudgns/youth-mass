@@ -5,6 +5,8 @@ import {
   parsePsalmCitation,
   parseAndConvertCitation,
   convertVerseNotation,
+  extractBookFromSource,
+  buildCitationFromSourceAndRef,
   KOREAN_TO_ENGLISH_BOOKS,
 } from "../public/mass/korean-citation-parser.js";
 
@@ -159,7 +161,7 @@ test("parseAndConvertCitation: routes non-Psalm correctly", () => {
 
 // Test error cases
 test("parseKoreanCitation: unknown book", () => {
-  const result = parseKoreanCitation("알 수 없는 책 1,1");
+  const result = parseKoreanCitation("알수없는책 1,1");
   assert.equal(result.success, false);
   assert.ok(result.error?.includes("Unknown book"));
 });
@@ -224,4 +226,173 @@ test("parsePsalmCitation: Psalm 22 (Hebrew) - no offset needed", () => {
   assert.equal(result.success, true);
   assert.equal(result.parsed?.chapter, 22); // No conversion needed
   assert.equal(result.parsed?.fullEnglish, "Psalm 22:8-9, 17-18a, 19-20, 23-24");
+});
+
+// ============ extractBookFromSource tests ============
+
+test("extractBookFromSource: 사무엘기 하권 (2 Samuel)", () => {
+  const book = extractBookFromSource("사무엘기 하권의 말씀입니다.");
+  assert.equal(book, "사무엘하");
+});
+
+test("extractBookFromSource: 사무엘기 상권 (1 Samuel)", () => {
+  const book = extractBookFromSource("사무엘기 상권의 말씀입니다.");
+  assert.equal(book, "사무엘상");
+});
+
+test("extractBookFromSource: 열왕기 하권 (2 Kings)", () => {
+  const book = extractBookFromSource("열왕기 하권의 말씀입니다.");
+  assert.equal(book, "열왕하");
+});
+
+test("extractBookFromSource: 민수기 (Numbers)", () => {
+  const book = extractBookFromSource("민수기의 말씀입니다.");
+  assert.equal(book, "민수기");
+});
+
+test("extractBookFromSource: 이사야서 (Isaiah)", () => {
+  const book = extractBookFromSource("이사야서의 말씀입니다.");
+  assert.equal(book, "이사야서");
+});
+
+test("extractBookFromSource: 에제키엘 예언서 (Ezekiel)", () => {
+  const book = extractBookFromSource("에제키엘 예언서의 말씀입니다.");
+  assert.equal(book, "에제키엘");
+});
+
+test("extractBookFromSource: 마태오 복음 (Matthew)", () => {
+  const book = extractBookFromSource("마태오가 전한 거룩한 복음입니다.");
+  assert.equal(book, "마태오");
+});
+
+test("extractBookFromSource: 루카 복음 (Luke)", () => {
+  const book = extractBookFromSource("루카가 전한 거룩한 복음입니다.");
+  assert.equal(book, "루카");
+});
+
+test("extractBookFromSource: 사도 바오로의 로마서 (Romans)", () => {
+  const book = extractBookFromSource("사도 바오로의 로마서 말씀입니다.");
+  assert.equal(book, "로마서");
+});
+
+test("extractBookFromSource: 사도 바오로의 티토서 (Titus)", () => {
+  const book = extractBookFromSource("사도 바오로의 티토서 말씀입니다.");
+  assert.equal(book, "티토서");
+});
+
+test("extractBookFromSource: 사도 바오로의 코린토 2서 (2 Corinthians)", () => {
+  const book = extractBookFromSource("사도 바오로의 코린토 2서 말씀입니다.");
+  assert.equal(book, "코린토2서");
+});
+
+test("extractBookFromSource: 사도행전 (Acts)", () => {
+  const book = extractBookFromSource("사도행전의 말씀입니다.");
+  assert.equal(book, "사도행전");
+});
+
+// ============ buildCitationFromSourceAndRef tests ============
+
+test("buildCitationFromSourceAndRef: 2 Samuel 7:1-5", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "사무엘기 하권의 말씀입니다.",
+    "7,1-5.8ㄷ-12.14ㄱ.16"
+  );
+  assert.equal(citation, "사무엘하 7,1-5.8ㄷ-12.14ㄱ.16");
+});
+
+test("buildCitationFromSourceAndRef: Luke 1:26-38", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "루카가 전한 거룩한 복음입니다.",
+    "1,26-38"
+  );
+  assert.equal(citation, "루카 1,26-38");
+});
+
+test("buildCitationFromSourceAndRef: Romans 16:25-27", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "사도 바오로의 로마서 말씀입니다.",
+    "16,25-27"
+  );
+  assert.equal(citation, "로마서 16,25-27");
+});
+
+// ============ Full conversion with source+ref (real 매일미사 data) ============
+
+test("Full conversion: 2026-12-20 Reading 1 (2 Samuel)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "사무엘기 하권의 말씀입니다.",
+    "7,1-5.8ㄷ-12.14ㄱ.16"
+  );
+  assert.equal(citation, "사무엘하 7,1-5.8ㄷ-12.14ㄱ.16");
+  
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.bookEnglish, "2 Samuel");
+  assert.equal(result.parsed?.chapter, 7);
+  assert.equal(result.parsed?.verses, "1-5, 8c-12, 14a, 16");
+  assert.equal(result.parsed?.fullEnglish, "2 Samuel 7:1-5, 8c-12, 14a, 16");
+});
+
+test("Full conversion: 2026-12-20 Gospel (Luke)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "루카가 전한 거룩한 복음입니다.",
+    "1,26-38"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.fullEnglish, "Luke 1:26-38");
+});
+
+test("Full conversion: 2026-12-25 Reading 1 (Isaiah)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "이사야서의 말씀입니다.",
+    "9,1-6"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.fullEnglish, "Isaiah 9:1-6");
+});
+
+test("Full conversion: 2026-12-25 Reading 2 (Titus)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "사도 바오로의 티토서 말씀입니다.",
+    "2,11-14"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.bookEnglish, "Titus");
+  assert.equal(result.parsed?.fullEnglish, "Titus 2:11-14");
+});
+
+test("Full conversion: 2027-06-13 (Ordinary Time) Reading 1 (Ezekiel)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "에제키엘 예언서의 말씀입니다.",
+    "17,22-24"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.bookEnglish, "Ezekiel");
+  assert.equal(result.parsed?.fullEnglish, "Ezekiel 17:22-24");
+});
+
+test("Full conversion: 2027-06-13 Reading 2 (2 Corinthians)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "사도 바오로의 코린토 2서 말씀입니다.",
+    "5,6-10"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.bookEnglish, "2 Corinthians");
+  assert.equal(result.parsed?.fullEnglish, "2 Corinthians 5:6-10");
+});
+
+test("Full conversion: 2026-12-16 weekday (Isaiah)", () => {
+  const citation = buildCitationFromSourceAndRef(
+    "이사야서의 말씀입니다.",
+    "45,6ㄴ-8.18.21ㅁ-25"
+  );
+  const result = parseAndConvertCitation(citation);
+  assert.equal(result.success, true);
+  assert.equal(result.parsed?.bookEnglish, "Isaiah");
+  assert.equal(result.parsed?.verses, "6b-8, 18, 21e-25");
 });

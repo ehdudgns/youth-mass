@@ -74,6 +74,7 @@ export const KOREAN_TO_ENGLISH_BOOKS = {
     "집회서": { english: "Sirach", usccb: "sirach" },
     // Major Prophets
     "이사야": { english: "Isaiah", usccb: "isaiah" },
+    "이사야서": { english: "Isaiah", usccb: "isaiah" },
     "이사": { english: "Isaiah", usccb: "isaiah" },
     "예레미야": { english: "Jeremiah", usccb: "jeremiah" },
     "예레": { english: "Jeremiah", usccb: "jeremiah" },
@@ -145,6 +146,7 @@ export const KOREAN_TO_ENGLISH_BOOKS = {
     "티모테오2서": { english: "2 Timothy", usccb: "2timothy" },
     "티모테오 2서": { english: "2 Timothy", usccb: "2timothy" },
     "티토": { english: "Titus", usccb: "titus" },
+    "티토서": { english: "Titus", usccb: "titus" },
     "필레몬": { english: "Philemon", usccb: "philemon" },
     "필레": { english: "Philemon", usccb: "philemon" },
     "히브리": { english: "Hebrews", usccb: "hebrews" },
@@ -182,6 +184,73 @@ const KOREAN_PART_MARKERS = {
     "ㄹ": "d",
     "ㅁ": "e",
 };
+/**
+ * Extract book name from 매일미사 source field.
+ * Examples:
+ *   "사무엘기 하권의 말씀입니다." → "사무엘하"
+ *   "민수기의 말씀입니다." → "민수기"
+ *   "마태오가 전한 거룩한 복음입니다." → "마태오"
+ *   "사도 바오로의 로마서 말씀입니다." → "로마"
+ *   "에제키엘 예언서의 말씀입니다." → "에제키엘"
+ */
+export function extractBookFromSource(source) {
+    if (!source)
+        return null;
+    // Pattern: "X기 하권/상권의 말씀입니다" (Samuel, Kings, Chronicles, Maccabees)
+    const volumeMatch = source.match(/([가-힣]+기)\s*(상권|하권)/);
+    if (volumeMatch) {
+        const book = volumeMatch[1];
+        const volume = volumeMatch[2];
+        // Map "상권" to "상", "하권" to "하" and combine
+        if (volume === "상권")
+            return book.replace(/기$/, "") + "상";
+        if (volume === "하권")
+            return book.replace(/기$/, "") + "하";
+    }
+    // Pattern: "X가 전한 거룩한 복음입니다" (Gospels)
+    const gospelMatch = source.match(/([가-힣]+)가\s*전한\s*거룩한\s*복음/);
+    if (gospelMatch) {
+        return gospelMatch[1];
+    }
+    // Pattern: "사도 바오로의 Xㅅㅓ 말씀입니다" (Pauline Epistles)
+    // Handles: 로마서, 코린토 1서, 코린토 2서, 티모테오1서, 티토서, etc.
+    const epistleMatch = source.match(/사도\s*바오로의\s*([가-힣]+(?:\s*\d+)?서?)\s*말씀/);
+    if (epistleMatch) {
+        // Handle "코린토 2서" -> "코린토2서", "티모테오1서" -> "티모테오1서"
+        let book = epistleMatch[1].replace(/\s+/g, "");
+        // If ends with a number but no 서, add it back (e.g. 코린토2 -> 코린토2서 not needed, just number)
+        // Actually the pattern captures X서 or X N서 - normalize spaces between name and number
+        return book;
+    }
+    // Pattern: "X 예언서의 말씀입니다" (Prophets)
+    const prophetMatch = source.match(/([가-힣]+)\s*예언서의?\s*말씀/);
+    if (prophetMatch) {
+        return prophetMatch[1];
+    }
+    // Pattern: "X기의 말씀입니다" or "X서의 말씀입니다" (Generic books)
+    const genericMatch = source.match(/([가-힣]+(?:기|서))의?\s*말씀/);
+    if (genericMatch) {
+        return genericMatch[1];
+    }
+    // Pattern: "사도행전의 말씀입니다"
+    const actsMatch = source.match(/(사도행전)의?\s*말씀/);
+    if (actsMatch) {
+        return actsMatch[1];
+    }
+    return null;
+}
+/**
+ * Combine book name from source field with ref to create a full citation.
+ * @param source - The source field, e.g., "사무엘기 하권의 말씀입니다."
+ * @param ref - The ref field, e.g., "7,1-5.8ㄷ-12.14ㄱ.16"
+ * @returns Full citation like "사무엘하 7,1-5.8ㄷ-12.14ㄱ.16"
+ */
+export function buildCitationFromSourceAndRef(source, ref) {
+    const book = extractBookFromSource(source);
+    if (!book || !ref)
+        return null;
+    return `${book} ${ref}`;
+}
 /**
  * Convert Korean verse notation to English.
  * Examples:
@@ -227,7 +296,9 @@ export function parseKoreanCitation(citation) {
     let cleaned = original.replace(/^[▥✠]\s*/, "").trim();
     // Pattern: BookName Chapter,Verses or BookName Chapter:Verses
     // Also handle "(alternate)" numbering in Psalms
-    const match = cleaned.match(/^([가-힣0-9\s]+?)\s*(\d+)(?:\s*\([^)]+\))?\s*[,:]?\s*(.*)$/);
+    // Handle book names with digits like "코린토2서", "1코린토", "열왕1서"
+    // The key is to match book names ending in 서/기/편 that contain digits
+    const match = cleaned.match(/^([가-힣]+(?:\d+)?(?:서|기)?|[0-9][가-힣]+)\s+(\d+)(?:\s*\([^)]+\))?\s*[,:]?\s*(.*)$/);
     if (!match) {
         return { success: false, original, error: "Could not parse citation format" };
     }
