@@ -19,8 +19,24 @@ import {
   isPresetSecondCollection,
   SECOND_COLLECTION_MAX_LEN,
 } from "./hymns.js";
+import { parseAndConvertCitation, type CitationParseResult } from "./korean-citation-parser.js";
 
 export { seoulToday, comingSunday, longDate, currentMass };
+
+/** Language/region for Mass display */
+export type MassRegion = "ko" | "wyd" | "us" | "ca";
+
+export const REGION_LABELS: Record<MassRegion, string> = {
+  ko: "한국어",
+  wyd: "English (WYD · 한국 전례력)",
+  us: "English (USA)",
+  ca: "English (Canada)",
+};
+
+export function normalizeMassRegion(v: string | null | undefined): MassRegion {
+  if (v === "wyd" || v === "us" || v === "ca") return v;
+  return "ko";
+}
 
 export type Role = "사제" | "부제" | "해설자" | "독서자" | "선창자" | "신자" | "성가대";
 
@@ -478,6 +494,309 @@ export const MASS_SECTIONS: readonly MassSection[] = [
             response: "모든 젊은이들을 위하여 빌어 주소서.",
           },
         ],
+      },
+    ],
+  },
+];
+
+/** English Role labels */
+export type EnglishRole = "Priest" | "Deacon" | "Lector" | "Cantor" | "People" | "All";
+
+export interface EnglishMassStep {
+  id: string;
+  title: string;
+  koreanTitle: string;
+  roles: EnglishRole[];
+  koreanNote: string;
+  seasonalNote?: string;
+  readingKey?: "reading1" | "psalm" | "reading2" | "alleluia" | "gospel";
+}
+
+export interface EnglishMassSection {
+  id: string;
+  title: string;
+  koreanTitle: string;
+  steps: EnglishMassStep[];
+}
+
+export interface EnglishReading {
+  heading: string;
+  citation: string;
+  link: string;
+}
+
+export interface EnglishReadingsData {
+  date: string | null;
+  title: string;
+  lectionary: string | null;
+  sourceUrl: string | null;
+  region: MassRegion;
+  regionNote?: string | null;
+  cccbCalendarUrl?: string | null;
+  readings: Record<string, EnglishReading>;
+}
+
+/** Official Order of Mass links */
+export const ORDER_OF_MASS_LINKS = {
+  us: "https://www.usccb.org/prayer-and-worship/the-mass/order-of-mass",
+  ca: "https://www.cccb.ca/liturgy-sacraments/resources-in-english/order-of-mass/",
+} as const;
+
+/**
+ * English Order of Mass (Roman Missal, 3rd typical edition, ICEL 2010)
+ * No prayer texts included due to ICEL copyright.
+ * Only part names, roles, and Korean explanations.
+ */
+export const ENGLISH_MASS_SECTIONS: readonly EnglishMassSection[] = [
+  {
+    id: "intro",
+    title: "Introductory Rites",
+    koreanTitle: "시작 예식",
+    steps: [
+      {
+        id: "entrance",
+        title: "Entrance",
+        koreanTitle: "입당",
+        roles: ["All"],
+        koreanNote: "사제와 봉사자들이 제대로 나아가는 동안 입당 노래를 합니다.",
+      },
+      {
+        id: "sign-of-cross",
+        title: "Sign of the Cross",
+        koreanTitle: "성호경",
+        roles: ["Priest", "People"],
+        koreanNote: "미사의 시작을 알리며 성부, 성자, 성령의 이름으로 성호를 긋습니다.",
+      },
+      {
+        id: "greeting",
+        title: "Greeting",
+        koreanTitle: "인사",
+        roles: ["Priest", "People"],
+        koreanNote: "사제가 회중에게 인사하고, 회중이 응답합니다.",
+      },
+      {
+        id: "penitential-act",
+        title: "Penitential Act",
+        koreanTitle: "참회 예식",
+        roles: ["Priest", "People"],
+        koreanNote: "자신의 죄를 인정하고 하느님의 자비를 청합니다. Confiteor(고백기도) 또는 다른 형식을 사용합니다.",
+      },
+      {
+        id: "kyrie",
+        title: "Kyrie",
+        koreanTitle: "자비송",
+        roles: ["All"],
+        koreanNote: "\"Lord, have mercy / Christ, have mercy / Lord, have mercy\"를 바칩니다. 참회 예식에 포함되지 않은 경우에만 따로 합니다.",
+      },
+      {
+        id: "gloria",
+        title: "Gloria",
+        koreanTitle: "대영광송",
+        roles: ["All"],
+        koreanNote: "\"Glory to God in the highest...\"로 시작하는 찬미의 노래입니다.",
+        seasonalNote: "대림·사순 시기에는 대영광송을 하지 않습니다. (Gloria is omitted during Advent and Lent.)",
+      },
+      {
+        id: "collect",
+        title: "Collect",
+        koreanTitle: "본기도",
+        roles: ["Priest", "People"],
+        koreanNote: "사제가 그날의 기도를 바치고, 회중이 \"Amen\"으로 응답합니다.",
+      },
+    ],
+  },
+  {
+    id: "word",
+    title: "Liturgy of the Word",
+    koreanTitle: "말씀 전례",
+    steps: [
+      {
+        id: "first-reading",
+        title: "First Reading",
+        koreanTitle: "제1독서",
+        roles: ["Lector", "People"],
+        koreanNote: "주로 구약성경에서 봉독합니다. \"The Word of the Lord\" — \"Thanks be to God\"로 마칩니다.",
+        readingKey: "reading1",
+      },
+      {
+        id: "responsorial-psalm",
+        title: "Responsorial Psalm",
+        koreanTitle: "화답송",
+        roles: ["Cantor", "People"],
+        koreanNote: "시편을 노래하거나 낭송합니다. 회중은 후렴으로 응답합니다.",
+        readingKey: "psalm",
+      },
+      {
+        id: "second-reading",
+        title: "Second Reading",
+        koreanTitle: "제2독서",
+        roles: ["Lector", "People"],
+        koreanNote: "신약 서간에서 봉독합니다. 주일과 대축일에만 있습니다.",
+        readingKey: "reading2",
+      },
+      {
+        id: "gospel-acclamation",
+        title: "Gospel Acclamation",
+        koreanTitle: "복음 환호송",
+        roles: ["All"],
+        koreanNote: "Alleluia를 노래하며 복음 봉독을 준비합니다.",
+        seasonalNote: "사순 시기에는 Alleluia 대신 다른 환호(Praise to you, Lord Jesus Christ...)를 사용합니다.",
+        readingKey: "alleluia",
+      },
+      {
+        id: "gospel",
+        title: "Gospel",
+        koreanTitle: "복음",
+        roles: ["Deacon", "Priest", "People"],
+        koreanNote: "부제나 사제가 복음을 봉독합니다. \"The Gospel of the Lord\" — \"Praise to you, Lord Jesus Christ\"로 마칩니다.",
+        readingKey: "gospel",
+      },
+      {
+        id: "homily",
+        title: "Homily",
+        koreanTitle: "강론",
+        roles: ["Priest", "Deacon"],
+        koreanNote: "사제나 부제가 말씀을 풀이합니다. 주일과 의무 축일에 필수입니다.",
+      },
+      {
+        id: "profession-of-faith",
+        title: "Profession of Faith (Creed)",
+        koreanTitle: "신앙 고백",
+        roles: ["All"],
+        koreanNote: "Nicene Creed(니케아 신경) 또는 Apostles' Creed(사도 신경)를 바칩니다.",
+      },
+      {
+        id: "universal-prayer",
+        title: "Universal Prayer",
+        koreanTitle: "보편 지향 기도",
+        roles: ["Deacon", "Lector", "People"],
+        koreanNote: "교회, 세계, 도움이 필요한 이들, 지역 공동체를 위해 기도합니다. Prayer of the Faithful이라고도 합니다.",
+      },
+    ],
+  },
+  {
+    id: "eucharist",
+    title: "Liturgy of the Eucharist",
+    koreanTitle: "성찬 전례",
+    steps: [
+      {
+        id: "preparation-of-gifts",
+        title: "Preparation of the Gifts",
+        koreanTitle: "예물 준비",
+        roles: ["Priest", "People"],
+        koreanNote: "빵과 포도주를 제대로 가져옵니다. Offertory(봉헌) 성가를 부릅니다.",
+      },
+      {
+        id: "prayer-over-offerings",
+        title: "Prayer over the Offerings",
+        koreanTitle: "예물 기도",
+        roles: ["Priest", "People"],
+        koreanNote: "사제가 예물 위에 기도를 바칩니다. \"Pray, brethren...\" — \"May the Lord accept...\"로 시작합니다.",
+      },
+      {
+        id: "preface-dialogue",
+        title: "Preface Dialogue",
+        koreanTitle: "감사송 대화",
+        roles: ["Priest", "People"],
+        koreanNote: "\"The Lord be with you\" — \"Lift up your hearts\" — \"Let us give thanks...\"의 대화로 감사송을 시작합니다.",
+      },
+      {
+        id: "holy-holy",
+        title: "Holy, Holy, Holy (Sanctus)",
+        koreanTitle: "거룩하시도다",
+        roles: ["All"],
+        koreanNote: "\"Holy, Holy, Holy Lord God of hosts...\"를 노래합니다.",
+      },
+      {
+        id: "eucharistic-prayer",
+        title: "Eucharistic Prayer",
+        koreanTitle: "성찬 기도",
+        roles: ["Priest"],
+        koreanNote: "사제가 성찬 기도를 바칩니다. 축성 때 빵과 포도주가 그리스도의 몸과 피가 됩니다.",
+      },
+      {
+        id: "mystery-of-faith",
+        title: "Mystery of Faith",
+        koreanTitle: "신앙의 신비여",
+        roles: ["Priest", "People"],
+        koreanNote: "축성 후 사제의 \"The mystery of faith\"에 회중이 환호로 응답합니다.",
+      },
+      {
+        id: "great-amen",
+        title: "Great Amen",
+        koreanTitle: "아멘",
+        roles: ["All"],
+        koreanNote: "성찬 기도 마침에 회중이 \"Amen\"으로 화답합니다.",
+      },
+    ],
+  },
+  {
+    id: "communion-rite",
+    title: "Communion Rite",
+    koreanTitle: "영성체 예식",
+    steps: [
+      {
+        id: "lords-prayer",
+        title: "The Lord's Prayer",
+        koreanTitle: "주님의 기도",
+        roles: ["All"],
+        koreanNote: "\"Our Father...\"를 함께 바칩니다.",
+      },
+      {
+        id: "sign-of-peace",
+        title: "Sign of Peace",
+        koreanTitle: "평화의 인사",
+        roles: ["Priest", "People"],
+        koreanNote: "\"The peace of the Lord be with you always.\" 서로 평화의 인사를 나눕니다.",
+      },
+      {
+        id: "lamb-of-god",
+        title: "Lamb of God (Agnus Dei)",
+        koreanTitle: "하느님의 어린양",
+        roles: ["All"],
+        koreanNote: "\"Lamb of God, you take away the sins of the world...\"를 노래합니다.",
+      },
+      {
+        id: "communion",
+        title: "Communion",
+        koreanTitle: "영성체",
+        roles: ["Priest", "People"],
+        koreanNote: "\"Lord, I am not worthy...\" 후 성체를 받아 모십니다. \"The Body of Christ\" — \"Amen.\"",
+      },
+      {
+        id: "prayer-after-communion",
+        title: "Prayer after Communion",
+        koreanTitle: "영성체 후 기도",
+        roles: ["Priest", "People"],
+        koreanNote: "침묵의 시간 후 사제가 마침 기도를 바칩니다.",
+      },
+    ],
+  },
+  {
+    id: "concluding",
+    title: "Concluding Rites",
+    koreanTitle: "마침 예식",
+    steps: [
+      {
+        id: "announcements",
+        title: "Announcements",
+        koreanTitle: "공지",
+        roles: ["Priest", "Deacon"],
+        koreanNote: "필요한 경우 짧은 공지를 합니다.",
+      },
+      {
+        id: "blessing",
+        title: "Final Blessing",
+        koreanTitle: "강복",
+        roles: ["Priest", "People"],
+        koreanNote: "사제가 강복을 주고, 회중이 \"Amen\"으로 응답합니다.",
+      },
+      {
+        id: "dismissal",
+        title: "Dismissal",
+        koreanTitle: "파견",
+        roles: ["Deacon", "Priest", "People"],
+        koreanNote: "\"Go forth, the Mass is ended\" 또는 \"Go and announce the Gospel of the Lord\" — \"Thanks be to God\"로 미사를 마칩니다.",
       },
     ],
   },
@@ -1049,6 +1368,336 @@ export function renderOrder(opts: {
   <p class="source">순서와 기도문은 한국천주교주교회의 『미사 통상문』(<a href="https://missale.cbck.or.kr/OrdoMissae" target="_blank" rel="noopener">missale.cbck.or.kr</a>)을 따랐습니다.<br>그날의 독서·기도는 ${sourceDaily} 매일미사에서 불러왔습니다.</p>`;
 }
 
+/** Language/region selector HTML */
+export function regionSelectorHTML(currentRegion: MassRegion): string {
+  return `<div class="region-selector" role="tablist" aria-label="Language / 언어">
+    ${(["ko", "wyd", "us", "ca"] as MassRegion[])
+      .map(
+        (r) =>
+          `<button type="button" role="tab" data-region="${r}" aria-selected="${r === currentRegion}">${esc(REGION_LABELS[r])}</button>`
+      )
+      .join("")}
+  </div>`;
+}
+
+function englishRolesHTML(roles: EnglishRole[]): string {
+  return roles.map((r) => `<span class="role">${esc(r)}</span>`).join("");
+}
+
+function englishStepHTML(
+  step: EnglishMassStep,
+  region: MassRegion,
+  readings?: EnglishReadingsData | null
+): string {
+  const reading = step.readingKey ? readings?.readings?.[step.readingKey] : null;
+  
+  let readingInfo = "";
+  if (reading) {
+    const readingLink = reading.link.startsWith("http")
+      ? reading.link
+      : `https://bible.usccb.org${reading.link}`;
+    readingInfo = `<div class="en-reading-info">
+      <div class="en-reading-citation">${esc(reading.citation)}</div>
+      <a class="en-reading-link" href="${esc(readingLink)}" target="_blank" rel="noopener">Read on USCCB →</a>
+    </div>`;
+  } else if (step.readingKey) {
+    const usccbBase = "https://bible.usccb.org/bible/readings/";
+    readingInfo = `<p class="en-reading-fallback"><a href="${esc(usccbBase)}" target="_blank" rel="noopener">View readings on USCCB →</a></p>`;
+  }
+
+  const seasonalNote = step.seasonalNote
+    ? `<p class="en-seasonal-note">⚠️ ${esc(step.seasonalNote)}</p>`
+    : "";
+
+  return `<article class="step en-step" id="step-${esc(step.id)}">
+    <div class="step-head">
+      <h3>${esc(step.title)}</h3>
+      <div class="roles">${englishRolesHTML(step.roles)}</div>
+    </div>
+    <div class="en-korean-title">${esc(step.koreanTitle)}</div>
+    <p class="en-korean-note">${esc(step.koreanNote)}</p>
+    ${seasonalNote}
+    ${readingInfo}
+  </article>`;
+}
+
+/** English Order of Mass tab links for readings */
+const EN_READING_LINKS = [
+  { href: "/readings/#reading1", label: "Reading 1" },
+  { href: "/readings/#psalm", label: "Psalm" },
+  { href: "/readings/#reading2", label: "Reading 2" },
+  { href: "/readings/#gospel", label: "Gospel" },
+] as const;
+
+export function renderEnglishOrder(opts: {
+  region: "us" | "ca";
+  today: string;
+  sunday: string;
+  readings?: EnglishReadingsData | null;
+  readingsError?: boolean;
+  viewMode?: "tabs" | "all";
+}): string {
+  const { region, today, sunday, readings, readingsError } = opts;
+  const viewMode = opts.viewMode === "all" ? "all" : "tabs";
+  
+  const regionLabel = region === "ca" ? "Canada" : "USA";
+  const dateLabel = longDate(sunday, { withYear: true });
+  const title = readings?.title || "";
+  
+  const litChip = title
+    ? `<div class="liturgy-chip">${esc(title)}</div>`
+    : readingsError
+      ? `<div class="liturgy-chip muted">Could not load lectionary info</div>`
+      : "";
+  
+  const regionNote = region === "ca"
+    ? `<p class="en-region-note">⚠️ Canada may differ on transferred feasts (Epiphany, Ascension → Sunday). 
+       <a href="https://www.cccb.ca/liturgy-sacraments/resources-in-english/liturgical-calendar/" target="_blank" rel="noopener">Check CCCB Calendar</a></p>`
+    : "";
+
+  const orderLink = ORDER_OF_MASS_LINKS[region] || ORDER_OF_MASS_LINKS.us;
+  
+  const tabButtons = ENGLISH_MASS_SECTIONS
+    .flatMap((sec, idx) => {
+      const selected = idx === 0 ? ' aria-selected="true"' : ' aria-selected="false"';
+      const btn = `<button type="button" role="tab" id="tab-${esc(sec.id)}" data-tab="${esc(sec.id)}"${selected}>${esc(sec.title)}</button>`;
+      if (sec.id !== "word") return [btn];
+      const links = EN_READING_LINKS.map(
+        (l) =>
+          `<a class="mass-tab-link" href="${esc(l.href)}">${esc(l.label)}</a>`
+      );
+      return [btn, ...links];
+    })
+    .join("");
+
+  const tabPanels = ENGLISH_MASS_SECTIONS.map((sec, idx) => {
+    const body = sec.steps.map((st) => englishStepHTML(st, region, readings)).join("");
+    const hidden = viewMode === "all" || idx === 0 ? "" : " hidden";
+    const next = ENGLISH_MASS_SECTIONS[idx + 1];
+    const nav =
+      viewMode === "all"
+        ? ""
+        : next
+          ? `<div class="sec-nav">
+          <button type="button" class="mass-next" data-goto="${esc(next.id)}">Next · ${esc(next.title)}</button>
+        </div>`
+          : `<div class="sec-nav">
+          <button type="button" class="mass-next mass-next-end" data-goto="${esc(ENGLISH_MASS_SECTIONS[0].id)}">Back to start</button>
+        </div>`;
+    const secTitle =
+      viewMode === "all"
+        ? `<h2 class="sec-title">${esc(sec.title)} <span class="sec-title-ko">${esc(sec.koreanTitle)}</span></h2>`
+        : "";
+    return `<div class="tab-panel" id="panel-${esc(sec.id)}" role="tabpanel" data-panel="${esc(sec.id)}"${hidden}>
+      ${secTitle}
+      <div class="sec-body">${body}</div>
+      ${nav}
+    </div>`;
+  }).join("");
+
+  const viewToggle = `<div class="view-toggle" role="group" aria-label="View mode">
+    <button type="button" class="view-btn${viewMode === "tabs" ? " is-on" : ""}" data-view="tabs">By section</button>
+    <button type="button" class="view-btn${viewMode === "all" ? " is-on" : ""}" data-view="all">View all</button>
+  </div>`;
+
+  return `<header>
+    <div class="cross">✝</div>
+    <h1>Order of Mass</h1>
+    <p>English Mass guide for ${esc(regionLabel)} · 해외 영어 미사 안내</p>
+    <div class="date-chip">${esc(dateLabel)}</div>
+    ${litChip}
+    <a class="readings-chip" href="/readings/">📖 Today's Readings</a>
+  </header>
+  ${regionNote}
+  ${viewToggle}
+  <div class="mass-tabs${viewMode === "all" ? " is-all" : ""}" role="tablist" aria-label="Order of Mass">${tabButtons}</div>
+  <div class="order${viewMode === "all" ? " view-all" : ""}">${tabPanels}</div>
+  <p class="source">
+    Order of Mass follows the Roman Missal (ICEL 2010). Prayer texts are protected by ICEL copyright—only part names, roles, and Korean explanations are shown.<br>
+    <a href="${esc(orderLink)}" target="_blank" rel="noopener">View official Order of Mass text →</a><br>
+    Reading citations from <a href="${esc(readings?.sourceUrl || "https://bible.usccb.org/")}" target="_blank" rel="noopener">USCCB</a>.
+  </p>`;
+}
+
+/** Convert Korean reading section to English citation with USCCB link */
+export interface WydReadingInfo {
+  key: string;
+  koreanCitation: string;
+  englishCitation: string | null;
+  usccbLink: string | null;
+  parseResult: CitationParseResult;
+}
+
+function convertKoreanReadingToEnglish(
+  section: DailyMissaSection | undefined,
+  key: string
+): WydReadingInfo | null {
+  if (!section) return null;
+  
+  const citation = section.citation || section.ref || section.source || "";
+  if (!citation) return null;
+  
+  const parseResult = parseAndConvertCitation(citation);
+  
+  return {
+    key,
+    koreanCitation: citation,
+    englishCitation: parseResult.success ? parseResult.parsed!.fullEnglish : null,
+    usccbLink: parseResult.success ? parseResult.parsed!.usccbLink : null,
+    parseResult,
+  };
+}
+
+function wydStepHTML(
+  step: EnglishMassStep,
+  daily: DailyMissa | null | undefined
+): string {
+  let readingInfo = "";
+  
+  if (step.readingKey && daily?.sections) {
+    const sectionKeyMap: Record<string, string> = {
+      reading1: "제1독서",
+      psalm: "화답송",
+      reading2: "제2독서",
+      alleluia: "복음 환호송",
+      gospel: "복음",
+    };
+    const koreanKey = sectionKeyMap[step.readingKey];
+    const section = daily.sections[koreanKey];
+    const info = convertKoreanReadingToEnglish(section, step.readingKey);
+    
+    if (info) {
+      if (info.englishCitation && info.usccbLink) {
+        readingInfo = `<div class="en-reading-info">
+          <div class="en-reading-citation">${esc(info.englishCitation)}</div>
+          <div class="en-reading-korean">(${esc(info.koreanCitation)})</div>
+          <a class="en-reading-link" href="${esc(info.usccbLink)}" target="_blank" rel="noopener">Read on USCCB →</a>
+        </div>`;
+      } else {
+        // Fallback: show Korean citation with link to 매일미사
+        const missaUrl = daily.sourceUrl || "https://missa.cbck.or.kr/";
+        readingInfo = `<div class="en-reading-info en-reading-fallback">
+          <div class="en-reading-citation">${esc(info.koreanCitation)}</div>
+          <p class="en-parse-error">⚠️ Could not convert citation to English</p>
+          <a class="en-reading-link" href="${esc(missaUrl)}" target="_blank" rel="noopener">View on 매일미사 →</a>
+        </div>`;
+      }
+    }
+  }
+
+  const seasonalNote = step.seasonalNote
+    ? `<p class="en-seasonal-note">⚠️ ${esc(step.seasonalNote)}</p>`
+    : "";
+
+  return `<article class="step en-step" id="step-${esc(step.id)}">
+    <div class="step-head">
+      <h3>${esc(step.title)}</h3>
+      <div class="roles">${englishRolesHTML(step.roles)}</div>
+    </div>
+    <div class="en-korean-title">${esc(step.koreanTitle)}</div>
+    <p class="en-korean-note">${esc(step.koreanNote)}</p>
+    ${seasonalNote}
+    ${readingInfo}
+  </article>`;
+}
+
+/** WYD English Order links for readings (using Korean calendar hash) */
+const WYD_READING_LINKS = [
+  { href: "/readings/#reading1", label: "Reading 1" },
+  { href: "/readings/#psalm", label: "Psalm" },
+  { href: "/readings/#reading2", label: "Reading 2" },
+  { href: "/readings/#gospel", label: "Gospel" },
+] as const;
+
+export function renderWydOrder(opts: {
+  today: string;
+  sunday: string;
+  daily?: DailyMissa | null;
+  dailyError?: boolean;
+  viewMode?: "tabs" | "all";
+}): string {
+  const { today, sunday, daily, dailyError } = opts;
+  const viewMode = opts.viewMode === "all" ? "all" : "tabs";
+  
+  const dateLabel = longDate(sunday, { withYear: true });
+  const weekOrTitle = daily?.weekLabel || liturgyAnnounceTitle(daily);
+  
+  const litChip = daily && weekOrTitle
+    ? `<div class="liturgy-chip">${esc(daily.color ? `[${daily.color}] ${weekOrTitle}` : weekOrTitle)}</div>`
+    : dailyError
+      ? `<div class="liturgy-chip muted">Could not load Korean lectionary info</div>`
+      : "";
+  
+  const wydNote = `<p class="wyd-calendar-note">📅 This follows the <strong>Korean liturgical calendar</strong> (한국 전례력) as used at <strong>WYD Seoul 2027</strong>.</p>`;
+  
+  const orderLink = ORDER_OF_MASS_LINKS.us;
+  
+  const tabButtons = ENGLISH_MASS_SECTIONS
+    .flatMap((sec, idx) => {
+      const selected = idx === 0 ? ' aria-selected="true"' : ' aria-selected="false"';
+      const btn = `<button type="button" role="tab" id="tab-${esc(sec.id)}" data-tab="${esc(sec.id)}"${selected}>${esc(sec.title)}</button>`;
+      if (sec.id !== "word") return [btn];
+      const links = WYD_READING_LINKS.map(
+        (l) =>
+          `<a class="mass-tab-link" href="${esc(l.href)}">${esc(l.label)}</a>`
+      );
+      return [btn, ...links];
+    })
+    .join("");
+
+  const tabPanels = ENGLISH_MASS_SECTIONS.map((sec, idx) => {
+    const body = sec.steps.map((st) => wydStepHTML(st, daily)).join("");
+    const hidden = viewMode === "all" || idx === 0 ? "" : " hidden";
+    const next = ENGLISH_MASS_SECTIONS[idx + 1];
+    const nav =
+      viewMode === "all"
+        ? ""
+        : next
+          ? `<div class="sec-nav">
+          <button type="button" class="mass-next" data-goto="${esc(next.id)}">Next · ${esc(next.title)}</button>
+        </div>`
+          : `<div class="sec-nav">
+          <button type="button" class="mass-next mass-next-end" data-goto="${esc(ENGLISH_MASS_SECTIONS[0].id)}">Back to start</button>
+        </div>`;
+    const secTitle =
+      viewMode === "all"
+        ? `<h2 class="sec-title">${esc(sec.title)} <span class="sec-title-ko">${esc(sec.koreanTitle)}</span></h2>`
+        : "";
+    return `<div class="tab-panel" id="panel-${esc(sec.id)}" role="tabpanel" data-panel="${esc(sec.id)}"${hidden}>
+      ${secTitle}
+      <div class="sec-body">${body}</div>
+      ${nav}
+    </div>`;
+  }).join("");
+
+  const viewToggle = `<div class="view-toggle" role="group" aria-label="View mode">
+    <button type="button" class="view-btn${viewMode === "tabs" ? " is-on" : ""}" data-view="tabs">By section</button>
+    <button type="button" class="view-btn${viewMode === "all" ? " is-on" : ""}" data-view="all">View all</button>
+  </div>`;
+
+  const sourceDaily = daily?.sourceUrl
+    ? `<a href="${esc(daily.sourceUrl)}" target="_blank" rel="noopener">missa.cbck.or.kr</a>`
+    : `<a href="https://missa.cbck.or.kr/" target="_blank" rel="noopener">missa.cbck.or.kr</a>`;
+
+  return `<header>
+    <div class="cross">✝</div>
+    <h1>Order of Mass</h1>
+    <p>WYD Seoul 2027 · English Mass with Korean Calendar</p>
+    <div class="date-chip">${esc(dateLabel)}</div>
+    ${litChip}
+    <a class="readings-chip" href="/readings/">📖 Today's Readings</a>
+  </header>
+  ${wydNote}
+  ${viewToggle}
+  <div class="mass-tabs${viewMode === "all" ? " is-all" : ""}" role="tablist" aria-label="Order of Mass">${tabButtons}</div>
+  <div class="order${viewMode === "all" ? " view-all" : ""}">${tabPanels}</div>
+  <p class="source">
+    Order of Mass follows the Roman Missal (ICEL 2010). Prayer texts are protected by ICEL copyright—only part names, roles, and Korean explanations are shown.<br>
+    <a href="${esc(orderLink)}" target="_blank" rel="noopener">View official Order of Mass text →</a><br>
+    Liturgical calendar and reading citations from ${sourceDaily} 매일미사 (Korean Catholic Bishops' Conference).
+  </p>`;
+}
+
 async function loadData(): Promise<{ data?: ApiData; error?: boolean }> {
   try {
     const r = await fetch("/api/data");
@@ -1067,6 +1716,23 @@ async function loadDailyMissa(date: string): Promise<{ daily?: DailyMissa; error
     const daily = (await r.json()) as DailyMissa;
     if (!daily?.title && !daily?.sections) throw new Error("empty");
     return { daily };
+  } catch {
+    return { error: true };
+  }
+}
+
+async function loadEnglishReadings(
+  date: string,
+  region: "us" | "ca"
+): Promise<{ readings?: EnglishReadingsData; error?: boolean }> {
+  try {
+    const r = await fetch(
+      `/api/english-readings?date=${encodeURIComponent(date)}&region=${region}`
+    );
+    if (!r.ok) throw new Error(String(r.status));
+    const readings = (await r.json()) as EnglishReadingsData;
+    if (!readings?.title && !readings?.readings) throw new Error("empty");
+    return { readings };
   } catch {
     return { error: true };
   }
@@ -1206,10 +1872,29 @@ async function saveSecondCollectionToMass(
   }
 }
 
+const REGION_STORAGE_KEY = "ym_mass_region";
+
+function readSavedRegion(): MassRegion {
+  try {
+    return normalizeMassRegion(localStorage.getItem(REGION_STORAGE_KEY));
+  } catch {
+    return "ko";
+  }
+}
+
+function writeSavedRegion(region: MassRegion): void {
+  try {
+    localStorage.setItem(REGION_STORAGE_KEY, region);
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function mount(root: HTMLElement): Promise<void> {
   root.innerHTML = `
 <div class="wrap">
   <div data-site-nav></div>
+  <div id="region-selector-mount"></div>
   <main id="mass-root"><div class="loading">불러오는 중…</div></main>
   <footer>
     <div data-site-footer></div>
@@ -1220,12 +1905,19 @@ export async function mount(root: HTMLElement): Promise<void> {
   const today = seoulToday();
   const sunday = comingSunday(today);
   const main = document.getElementById("mass-root");
-  if (!main) return;
+  const regionMount = document.getElementById("region-selector-mount");
+  if (!main || !regionMount) return;
+
+  let currentRegion = readSavedRegion();
+
+  // Load data once
   const { data, error } = await loadData();
   let mass = currentMass(data?.masses ?? [], today);
   const fixed = data?.fixed ?? [];
-  // 주일 청년미사 전례명·독서는 다가오는(또는 오늘) 주일 기준
   const { daily = null, error: dailyError } = await loadDailyMissa(sunday);
+
+  // Cache for English readings
+  let englishReadingsCache: { us?: EnglishReadingsData; ca?: EnglishReadingsData; usError?: boolean; caError?: boolean } = {};
 
   const scDate = mass?.date || sunday;
   let secondCollection =
@@ -1235,7 +1927,31 @@ export async function mount(root: HTMLElement): Promise<void> {
   let closingMode = readClosingPrayerMode();
   let missaPage = readMissaPage(sunday);
 
-  function paint(activeTab?: string | null): void {
+  async function renderRegion(region: MassRegion): Promise<void> {
+    currentRegion = region;
+    writeSavedRegion(region);
+
+    // Update region selector
+    regionMount!.innerHTML = regionSelectorHTML(region);
+    regionMount!.querySelectorAll<HTMLButtonElement>("[data-region]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const r = normalizeMassRegion(btn.dataset.region);
+        if (r !== currentRegion) {
+          void renderRegion(r);
+        }
+      });
+    });
+
+    if (region === "ko") {
+      paintKorean();
+    } else if (region === "wyd") {
+      paintWyd();
+    } else {
+      await paintEnglish(region);
+    }
+  }
+
+  function paintKorean(activeTab?: string | null): void {
     main!.innerHTML = renderOrder({
       mass,
       fixed,
@@ -1266,7 +1982,7 @@ export async function mount(root: HTMLElement): Promise<void> {
       secondCollection = next;
       writeLocalSecondCollection(scDate, next);
       mass = await saveSecondCollectionToMass(mass, next);
-      paint(tab);
+      paintKorean(tab);
     }
 
     main!.querySelectorAll<HTMLButtonElement>(".view-btn[data-view]").forEach((btn) => {
@@ -1279,7 +1995,7 @@ export async function mount(root: HTMLElement): Promise<void> {
         } catch {
           /* ignore */
         }
-        paint(currentTab());
+        paintKorean(currentTab());
       });
     });
 
@@ -1323,7 +2039,7 @@ export async function mount(root: HTMLElement): Promise<void> {
       if (next === closingMode) return;
       closingMode = next;
       writeClosingPrayerMode(next);
-      paint(currentTab());
+      paintKorean(currentTab());
     });
 
     const pageInput = main!.querySelector<HTMLInputElement>("#missaPageInput");
@@ -1331,7 +2047,7 @@ export async function mount(root: HTMLElement): Promise<void> {
     const commitPage = () => {
       missaPage = normalizeMissaPage(pageInput?.value || "");
       writeMissaPage(sunday, missaPage);
-      paint(currentTab());
+      paintKorean(currentTab());
     };
     pageApply?.addEventListener("click", commitPage);
     pageInput?.addEventListener("keydown", (e) => {
@@ -1342,7 +2058,97 @@ export async function mount(root: HTMLElement): Promise<void> {
     });
   }
 
-  paint();
+  async function paintEnglish(region: "us" | "ca", activeTab?: string | null): Promise<void> {
+    // Show loading state
+    main!.innerHTML = `<div class="loading">Loading Order of Mass…</div>`;
+
+    // Load readings if not cached
+    const cacheKey = region as "us" | "ca";
+    const errorKey = `${region}Error` as "usError" | "caError";
+    if (!englishReadingsCache[cacheKey] && !englishReadingsCache[errorKey]) {
+      const result = await loadEnglishReadings(sunday, region);
+      if (result.readings) {
+        englishReadingsCache[cacheKey] = result.readings;
+      } else {
+        englishReadingsCache[errorKey] = true;
+      }
+    }
+
+    main!.innerHTML = renderEnglishOrder({
+      region,
+      today,
+      sunday,
+      readings: englishReadingsCache[cacheKey],
+      readingsError: englishReadingsCache[errorKey],
+      viewMode,
+    });
+
+    initMassTabs(main!, viewMode);
+    if (activeTab && viewMode === "tabs") {
+      main!.querySelectorAll<HTMLButtonElement>('[role="tab"]').forEach((t) => {
+        t.setAttribute("aria-selected", String(t.dataset.tab === activeTab));
+      });
+      main!.querySelectorAll<HTMLElement>(".tab-panel").forEach((p) => {
+        p.hidden = p.dataset.panel !== activeTab;
+      });
+    }
+
+    const currentTab = () =>
+      main!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset.tab || null;
+
+    main!.querySelectorAll<HTMLButtonElement>(".view-btn[data-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.view === "all" ? "all" : "tabs";
+        if (next === viewMode) return;
+        viewMode = next;
+        try {
+          localStorage.setItem("ym_mass_view", viewMode);
+        } catch {
+          /* ignore */
+        }
+        void paintEnglish(region, currentTab());
+      });
+    });
+  }
+
+  function paintWyd(activeTab?: string | null): void {
+    main!.innerHTML = renderWydOrder({
+      today,
+      sunday,
+      daily,
+      dailyError,
+      viewMode,
+    });
+
+    initMassTabs(main!, viewMode);
+    if (activeTab && viewMode === "tabs") {
+      main!.querySelectorAll<HTMLButtonElement>('[role="tab"]').forEach((t) => {
+        t.setAttribute("aria-selected", String(t.dataset.tab === activeTab));
+      });
+      main!.querySelectorAll<HTMLElement>(".tab-panel").forEach((p) => {
+        p.hidden = p.dataset.panel !== activeTab;
+      });
+    }
+
+    const currentTab = () =>
+      main!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset.tab || null;
+
+    main!.querySelectorAll<HTMLButtonElement>(".view-btn[data-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.view === "all" ? "all" : "tabs";
+        if (next === viewMode) return;
+        viewMode = next;
+        try {
+          localStorage.setItem("ym_mass_view", viewMode);
+        } catch {
+          /* ignore */
+        }
+        paintWyd(currentTab());
+      });
+    });
+  }
+
+  await renderRegion(currentRegion);
 }
 
 function boot(): void {

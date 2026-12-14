@@ -17,6 +17,7 @@
     "src/songs.ts",
     "src/readings.ts",
     "src/rosary.ts",
+    "src/korean-citation-parser.ts",
     "src/parse-kakao-hymn.d.ts"
   ]
 }

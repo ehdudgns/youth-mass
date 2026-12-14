@@ -101,6 +101,20 @@ footer{margin-top:28px}
 }
 .region-note a{color:#856404;font-weight:700}
 
+/* WYD mode styles */
+.wyd-calendar-note{
+  text-align:center;font-size:14px;color:var(--navy);
+  background:var(--gold-soft);border:1px solid var(--gold);
+  border-radius:12px;padding:12px 16px;margin:0 0 12px;line-height:1.5
+}
+.wyd-calendar-note strong{color:var(--gold)}
+.reading-korean-cite{
+  font-size:13px;color:var(--muted);margin:4px 0 10px
+}
+.parse-warning{
+  font-size:12px;color:#b08d4a;margin:8px 0;font-style:italic
+}
+
 @media (min-width:640px){
   header h1{font-size:26px}
   .mass-tabs button{font-size:14px;padding:12px 18px}
